@@ -23,6 +23,10 @@ dependencies:
   flutter_barcode_scanner: ^2.0.0
   #Get assets path for window platform
   path: ^1.8.2
+  # ZXing based scanner, fallback for Android devices without Google Play Services (e.g. Huawei)
+  barcode_scan2: ^4.2.4
+  # Detect whether Google Play Services is available on Android
+  google_api_availability: ">=5.0.0 <5.0.1"
 
 dev_dependencies:
   flutter_test:
