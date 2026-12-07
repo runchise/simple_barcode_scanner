@@ -28,7 +28,9 @@ class SimpleBarcodeScannerPage extends StatelessWidget {
   ///Flag to show scanner diagnostic info (camera, scan box, scans per second) over the camera
   final bool isShowDebugInfo;
 
-  /// appBatTitle, centerTitle and isShowDebugInfo support in web and window only
+  /// appBatTitle, centerTitle and isShowDebugInfo support in web and window only,
+  /// appBarTitle and centerTitle also apply to the ZXing scanner used on Android
+  /// devices without Google Play Services (e.g. Huawei)
   /// Remaining field support in only mobile devices
   const SimpleBarcodeScannerPage({
     Key? key,
