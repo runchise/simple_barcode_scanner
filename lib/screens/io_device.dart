@@ -1,14 +1,14 @@
 import 'dart:io';
 
-import 'package:barcode_scan2/barcode_scan2.dart' as zxing;
 import 'package:flutter/material.dart';
 import 'package:flutter_barcode_scanner/flutter_barcode_scanner.dart';
 import 'package:google_api_availability/google_api_availability.dart';
 import 'package:simple_barcode_scanner/enum.dart';
 import 'package:simple_barcode_scanner/screens/window.dart';
+import 'package:simple_barcode_scanner/screens/zxing_scanner.dart';
 
 /// Barcode scanner for mobile and desktop devices
-class BarcodeScanner extends StatelessWidget {
+class BarcodeScanner extends StatefulWidget {
   final String lineColor;
   final String cancelButtonText;
   final bool isShowFlashIcon;
@@ -30,60 +30,72 @@ class BarcodeScanner extends StatelessWidget {
   }) : super(key: key);
 
   @override
-  Widget build(BuildContext context) {
-    if (Platform.isWindows) {
-      ///Get Window barcode Scanner UI
-      return WindowBarcodeScanner(
-        lineColor: lineColor,
-        cancelButtonText: cancelButtonText,
-        isShowFlashIcon: isShowFlashIcon,
-        scanType: scanType,
-        onScanned: onScanned,
-        appBarTitle: appBarTitle,
-        centerTitle: centerTitle,
-        isShowDebugInfo: isShowDebugInfo,
-      );
-    } else {
-      /// Scan Android and ios barcode scanner with flutter_barcode_scanner
-      _scanBarcodeForMobileAndTabDevices();
-      return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-    }
-  }
+  State<BarcodeScanner> createState() => _BarcodeScannerState();
+}
 
-  _scanBarcodeForMobileAndTabDevices() async {
-    /// Scan barcode for mobile devices
-    ScanMode scanMode;
-    switch (scanType) {
-      case ScanType.barcode:
-        scanMode = ScanMode.BARCODE;
-        break;
-      case ScanType.qr:
-        scanMode = ScanMode.QR;
-        break;
-      default:
-        scanMode = ScanMode.DEFAULT;
-        break;
-    }
-    String barcode;
-    if (await _shouldUseZxing()) {
-      barcode = await _scanWithZxing();
-    } else {
-      barcode = await FlutterBarcodeScanner.scanBarcode(
-          lineColor, cancelButtonText, isShowFlashIcon, scanMode);
-    }
-    onScanned(barcode);
-  }
-
+class _BarcodeScannerState extends State<BarcodeScanner> {
   /// flutter_barcode_scanner relies on Google Play Services (Mobile Vision).
-  /// On Android devices without it (e.g. Huawei), fall back to ZXing.
+  /// On Android devices without it (e.g. Huawei), a ZXing scanner widget is used instead.
   ///
   /// The result is cached for the lifetime of the app, since Play Services
   /// availability does not change in practice. Failed checks are not cached.
   static bool? _useZxingCache;
+
+  Future<bool>? _useZxingFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.isWindows) {
+      _useZxingFuture = _shouldUseZxing();
+
+      /// Scan with flutter_barcode_scanner once the check says Play Services is available
+      _useZxingFuture!.then((useZxing) {
+        if (!useZxing) _scanBarcodeForMobileAndTabDevices();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (Platform.isWindows) {
+      ///Get Window barcode Scanner UI
+      return WindowBarcodeScanner(
+        lineColor: widget.lineColor,
+        cancelButtonText: widget.cancelButtonText,
+        isShowFlashIcon: widget.isShowFlashIcon,
+        scanType: widget.scanType,
+        onScanned: widget.onScanned,
+        appBarTitle: widget.appBarTitle,
+        centerTitle: widget.centerTitle,
+        isShowDebugInfo: widget.isShowDebugInfo,
+      );
+    }
+
+    return FutureBuilder<bool>(
+      future: _useZxingFuture,
+      builder: (context, snapshot) {
+        if (snapshot.data == true) {
+          /// Google Play Services is not available, scan with ZXing inside a Scaffold
+          return ZxingBarcodeScanner(
+            lineColor: widget.lineColor,
+            isShowFlashIcon: widget.isShowFlashIcon,
+            scanType: widget.scanType,
+            onScanned: widget.onScanned,
+            appBarTitle: widget.appBarTitle,
+            centerTitle: widget.centerTitle,
+          );
+        }
+
+        /// Scan Android and ios barcode scanner with flutter_barcode_scanner
+        return const Scaffold(
+          body: Center(
+            child: CircularProgressIndicator(),
+          ),
+        );
+      },
+    );
+  }
 
   Future<bool> _shouldUseZxing() async {
     if (!Platform.isAndroid) return false;
@@ -101,46 +113,25 @@ class BarcodeScanner extends StatelessWidget {
     }
   }
 
-  /// Scan with ZXing (no Google dependency).
-  /// Returns "-1" when cancelled or failed, same as flutter_barcode_scanner.
-  Future<String> _scanWithZxing() async {
-    final List<zxing.BarcodeFormat> formats;
-    switch (scanType) {
-      case ScanType.qr:
-        formats = [zxing.BarcodeFormat.qr];
-        break;
+  _scanBarcodeForMobileAndTabDevices() async {
+    /// Scan barcode for mobile devices
+    ScanMode scanMode;
+    switch (widget.scanType) {
       case ScanType.barcode:
-        formats = [
-          zxing.BarcodeFormat.code39,
-          zxing.BarcodeFormat.code93,
-          zxing.BarcodeFormat.code128,
-          zxing.BarcodeFormat.ean8,
-          zxing.BarcodeFormat.ean13,
-          zxing.BarcodeFormat.upce,
-          zxing.BarcodeFormat.interleaved2of5,
-        ];
+        scanMode = ScanMode.BARCODE;
+        break;
+      case ScanType.qr:
+        scanMode = ScanMode.QR;
         break;
       default:
-        formats = [];
+        scanMode = ScanMode.DEFAULT;
         break;
     }
-    try {
-      final result = await zxing.BarcodeScanner.scan(
-        options: zxing.ScanOptions(
-          restrictFormat: formats,
-          strings: {
-            'cancel': cancelButtonText,
-            'flash_on': 'Flash on',
-            'flash_off': 'Flash off',
-          },
-        ),
-      );
-      if (result.type == zxing.ResultType.Barcode) {
-        return result.rawContent;
-      }
-      return '-1';
-    } catch (_) {
-      return '-1';
-    }
+    String barcode = await FlutterBarcodeScanner.scanBarcode(
+        widget.lineColor,
+        widget.cancelButtonText,
+        widget.isShowFlashIcon,
+        scanMode);
+    widget.onScanned(barcode);
   }
 }
